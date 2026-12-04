@@ -13,6 +13,7 @@ def _prepare_pydiso_args(
     scaling_vectors=True,
     weighted_matching=True,
     pivoting_perturbation=None,
+    out_of_core_mode=None,
 ):
     """Maps QuTiP's PARDISO ``iparm`` overrides to keyword-named arguments for
     the pydiso solver.
@@ -33,6 +34,9 @@ def _prepare_pydiso_args(
     pivoting_perturbation : int, optional
         Exponent of the pivot perturbation threshold. ``None`` keeps
         PARDISO's matrix-type-dependent default.
+    out_of_core_mode : int, optional
+        Whether PARDISO stores the matrix factors in memory or on disk.
+        ``None`` keeps PARDISO's default of in-core operation.
 
     Returns
     -------
@@ -62,6 +66,9 @@ def _prepare_pydiso_args(
     ``None``, so that pydiso applies its default of 13 for non-Hermitian
     matrices and 8 for Hermitian ones.
 
+    ``out_of_core_mode`` controls ``iparm[59]`` through pydiso's
+    ``out_of_core_mode`` argument. It is only forwarded when not ``None``.
+
     The rest of ``iparms`` is handled by pydiso's defaults.
     """
     overrides = {
@@ -74,6 +81,8 @@ def _prepare_pydiso_args(
         overrides["weighted_matching"] = weighted_matching
     if pivoting_perturbation is not None:
         overrides["pivoting_perturbation"] = pivoting_perturbation
+    if out_of_core_mode is not None:
+        overrides["out_of_core_mode"] = out_of_core_mode
     return overrides
 
 
@@ -204,6 +213,7 @@ def mkl_splu(
     scaling_vectors=True,
     weighted_matching=True,
     pivoting_perturbation=None,
+    out_of_core_mode=None,
 ):
     """Returns the LU factorization of the sparse matrix A.
 
@@ -238,6 +248,19 @@ def mkl_splu(
         and 8 for Hermitian indefinite matrices. Has no effect when
         ``hermitian=True`` and ``posdef=True``. The number of perturbed
         pivots is reported as ``PerturbedPivots`` in the solver statistics.
+    out_of_core_mode : int, optional
+        Where PARDISO stores the matrix factors:
+
+        - ``0``: in memory (in-core).
+        - ``1``: in memory if the factors fit within the sum of the
+          ``MKL_PARDISO_OOC_MAX_CORE_SIZE`` and
+          ``MKL_PARDISO_OOC_MAX_SWAP_SIZE`` environment variables (2000 MB
+          and 0 MB by default), otherwise on disk (out-of-core).
+        - ``2``: always on disk.
+
+        If ``None``, PARDISO's default of ``0`` is used. Out-of-core files
+        are written to the directory in ``MKL_PARDISO_OOC_PATH``, or to the
+        current working directory if it is not set.
 
     Returns
     -------
@@ -265,6 +288,7 @@ def mkl_splu(
         scaling_vectors=scaling_vectors,
         weighted_matching=weighted_matching,
         pivoting_perturbation=pivoting_perturbation,
+        out_of_core_mode=out_of_core_mode,
     )
     solver = MKLPardisoSolver(
         A, matrix_type=matrix_type, verbose=verbose, **iparms
@@ -286,6 +310,7 @@ def mkl_spsolve(
     scaling_vectors=True,
     weighted_matching=True,
     pivoting_perturbation=None,
+    out_of_core_mode=None,
 ):
     """Solves a sparse linear system of equations using the Intel MKL Pardiso
     solver.
@@ -325,6 +350,19 @@ def mkl_spsolve(
         and 8 for Hermitian indefinite matrices. Has no effect when
         ``hermitian=True`` and ``posdef=True``. The number of perturbed
         pivots is reported as ``PerturbedPivots`` in the solver statistics.
+    out_of_core_mode : int, optional
+        Where PARDISO stores the matrix factors:
+
+        - ``0``: in memory (in-core).
+        - ``1``: in memory if the factors fit within the sum of the
+          ``MKL_PARDISO_OOC_MAX_CORE_SIZE`` and
+          ``MKL_PARDISO_OOC_MAX_SWAP_SIZE`` environment variables (2000 MB
+          and 0 MB by default), otherwise on disk (out-of-core).
+        - ``2``: always on disk.
+
+        If ``None``, PARDISO's default of ``0`` is used. Out-of-core files
+        are written to the directory in ``MKL_PARDISO_OOC_PATH``, or to the
+        current working directory if it is not set.
 
     Returns
     -------
@@ -343,6 +381,7 @@ def mkl_spsolve(
         scaling_vectors=scaling_vectors,
         weighted_matching=weighted_matching,
         pivoting_perturbation=pivoting_perturbation,
+        out_of_core_mode=out_of_core_mode,
     )
     return_sparse = sp.issparse(b) and b.ndim == 2 and b.shape[1] != 1
     x = lu.solve(b, verbose=verbose)

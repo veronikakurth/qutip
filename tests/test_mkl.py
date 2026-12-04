@@ -206,6 +206,49 @@ def test_pivoting_perturbation_solve(solver_matrix, pivoting_perturbation):
     np.testing.assert_allclose(x, expected, rtol=1e-10, atol=1e-12)
 
 
+def test_out_of_core_mode_default_not_forwarded():
+    """Check that pydiso's in-core default is kept when unset."""
+    options = _prepare_pydiso_args(max_iter_refine=10)
+
+    assert "out_of_core_mode" not in options
+
+
+@pytest.mark.parametrize("out_of_core_mode", [0, 1, 2])
+def test_out_of_core_mode_forwarded(out_of_core_mode):
+    """Check that QuTiP forwards the out-of-core mode to pydiso."""
+    options = _prepare_pydiso_args(
+        max_iter_refine=10,
+        out_of_core_mode=out_of_core_mode,
+    )
+
+    assert options["out_of_core_mode"] == out_of_core_mode
+
+
+@pytest.mark.parametrize(
+    "out_of_core_mode", [0, 1, 2], ids=["in-core", "if-needed", "always"]
+)
+def test_out_of_core_mode_solve(
+    solver_matrix, out_of_core_mode, tmp_path, monkeypatch
+):
+    """Solve in each out-of-core mode, keeping any OOC files in a
+    temporary directory."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("MKL_PARDISO_OOC_PATH", str(tmp_path))
+    A, hermitian, posdef = solver_matrix
+    expected = np.array([1, -2j, 3], dtype=A.dtype)
+    b = A @ expected
+
+    x = mkl_spsolve(
+        A,
+        b,
+        hermitian=hermitian,
+        posdef=posdef,
+        out_of_core_mode=out_of_core_mode,
+    )
+
+    np.testing.assert_allclose(x, expected, rtol=1e-10, atol=1e-12)
+
+
 @pytest.mark.parametrize(
     "hermitian, posdef, expected_real, expected_complex",
     [
