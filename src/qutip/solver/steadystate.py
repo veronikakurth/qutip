@@ -135,6 +135,9 @@ def steadystate(A, c_ops=[], *, method='direct', solver=None, **kwargs):
         Extra options to pass to the linear system solver. See the
         documentation of the used solver in ``numpy.linalg`` or
         ``scipy.sparse.linalg`` to see what extra arguments are supported.
+        For ``"mkl_spsolve"``, options such as ``max_iter_refine`` and
+        ``pivoting_perturbation`` are described in the
+        :ref:`MKL section of the steady-state guide <steady-mkl>`.
 
     Returns
     -------

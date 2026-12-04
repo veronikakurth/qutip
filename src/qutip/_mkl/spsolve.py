@@ -12,6 +12,7 @@ def _prepare_pydiso_args(
     hermitian=False,
     scaling_vectors=True,
     weighted_matching=True,
+    pivoting_perturbation=None,
 ):
     """Maps QuTiP's PARDISO ``iparm`` overrides to keyword-named arguments for
     the pydiso solver.
@@ -29,6 +30,9 @@ def _prepare_pydiso_args(
         Enable scaling for non-Hermitian matrices.
     weighted_matching : bool, default: True
         Enable weighted matching for non-Hermitian matrices.
+    pivoting_perturbation : int, optional
+        Exponent of the pivot perturbation threshold. ``None`` keeps
+        PARDISO's matrix-type-dependent default.
 
     Returns
     -------
@@ -53,6 +57,11 @@ def _prepare_pydiso_args(
     control ``iparm[10]`` and ``iparm[12]`` through pydiso's ``scaling`` and
     ``weighted_matching`` arguments. Ignored for Hermitian matrices.
 
+    ``pivoting_perturbation`` controls ``iparm[9]`` through pydiso's
+    ``pivoting_perturbation`` argument. It is only forwarded when not
+    ``None``, so that pydiso applies its default of 13 for non-Hermitian
+    matrices and 8 for Hermitian ones.
+
     The rest of ``iparms`` is handled by pydiso's defaults.
     """
     overrides = {
@@ -63,6 +72,8 @@ def _prepare_pydiso_args(
     if not hermitian:
         overrides["scaling"] = scaling_vectors
         overrides["weighted_matching"] = weighted_matching
+    if pivoting_perturbation is not None:
+        overrides["pivoting_perturbation"] = pivoting_perturbation
     return overrides
 
 
@@ -153,8 +164,9 @@ class MKLFactorization:
             Factorization and solution statistics. ``FactorTime`` and
             ``SolveTime`` are measured in seconds; ``Factormem`` and
             ``Solvemem`` are measured in MiB; and ``IterRefine`` is the number
-            of iterative refinement steps. ``SolveTime`` is ``None`` before
-            the first solve.
+            of iterative refinement steps. ``PerturbedPivots`` is the number
+            of pivots PARDISO perturbed during factorization. ``SolveTime``
+            is ``None`` before the first solve.
         """
         if self._solver is None:
             return self._info
@@ -165,6 +177,7 @@ class MKLFactorization:
             "Factormem": round(iparm[15] / 1024, 4),
             "Solvemem": round(iparm[16] / 1024, 4),
             "IterRefine": iparm[6],
+            "PerturbedPivots": iparm[13],
             "MatrixType": self._solver.matrix_type,
             "iparm": iparm,
         }
@@ -190,6 +203,7 @@ def mkl_splu(
     max_iter_refine=10,
     scaling_vectors=True,
     weighted_matching=True,
+    pivoting_perturbation=None,
 ):
     """Returns the LU factorization of the sparse matrix A.
 
@@ -216,6 +230,14 @@ def mkl_splu(
     weighted_matching : bool, default: True
         Enable weighted matching for non-Hermitian matrices.
         Ignored when ``hermitian=True``.
+    pivoting_perturbation : int, optional
+        Exponent ``n`` of the pivot perturbation threshold: pivots smaller
+        than ``10**-n`` times the infinity norm of the scaled and permuted
+        matrix are replaced by that threshold. Larger values perturb fewer
+        pivots. If ``None``, PARDISO's default is used: 13 for non-Hermitian
+        and 8 for Hermitian indefinite matrices. Has no effect when
+        ``hermitian=True`` and ``posdef=True``. The number of perturbed
+        pivots is reported as ``PerturbedPivots`` in the solver statistics.
 
     Returns
     -------
@@ -242,6 +264,7 @@ def mkl_splu(
         hermitian=hermitian,
         scaling_vectors=scaling_vectors,
         weighted_matching=weighted_matching,
+        pivoting_perturbation=pivoting_perturbation,
     )
     solver = MKLPardisoSolver(
         A, matrix_type=matrix_type, verbose=verbose, **iparms
@@ -262,6 +285,7 @@ def mkl_spsolve(
     max_iter_refine=10,
     scaling_vectors=True,
     weighted_matching=True,
+    pivoting_perturbation=None,
 ):
     """Solves a sparse linear system of equations using the Intel MKL Pardiso
     solver.
@@ -293,6 +317,14 @@ def mkl_spsolve(
     weighted_matching : bool, default: True
         Enable weighted matching for non-Hermitian matrices.
         Ignored when ``hermitian=True``.
+    pivoting_perturbation : int, optional
+        Exponent ``n`` of the pivot perturbation threshold: pivots smaller
+        than ``10**-n`` times the infinity norm of the scaled and permuted
+        matrix are replaced by that threshold. Larger values perturb fewer
+        pivots. If ``None``, PARDISO's default is used: 13 for non-Hermitian
+        and 8 for Hermitian indefinite matrices. Has no effect when
+        ``hermitian=True`` and ``posdef=True``. The number of perturbed
+        pivots is reported as ``PerturbedPivots`` in the solver statistics.
 
     Returns
     -------
@@ -310,6 +342,7 @@ def mkl_spsolve(
         max_iter_refine=max_iter_refine,
         scaling_vectors=scaling_vectors,
         weighted_matching=weighted_matching,
+        pivoting_perturbation=pivoting_perturbation,
     )
     return_sparse = sp.issparse(b) and b.ndim == 2 and b.shape[1] != 1
     x = lu.solve(b, verbose=verbose)

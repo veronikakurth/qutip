@@ -167,6 +167,45 @@ def test_max_iter_refine(max_iter_refine):
     assert options["max_iterative_refinement_steps"] == max_iter_refine
 
 
+def test_pivoting_perturbation_default_not_forwarded():
+    """Check that pydiso's matrix-dependent default is kept when unset."""
+    options = _prepare_pydiso_args(max_iter_refine=10)
+
+    assert "pivoting_perturbation" not in options
+
+
+@pytest.mark.parametrize("hermitian", [False, True])
+@pytest.mark.parametrize("pivoting_perturbation", [0, 8, 13])
+def test_pivoting_perturbation_forwarded(hermitian, pivoting_perturbation):
+    """Check that QuTiP forwards the pivot perturbation exponent to pydiso."""
+    options = _prepare_pydiso_args(
+        max_iter_refine=10,
+        hermitian=hermitian,
+        pivoting_perturbation=pivoting_perturbation,
+    )
+
+    assert options["pivoting_perturbation"] == pivoting_perturbation
+
+
+@pytest.mark.parametrize("pivoting_perturbation", [None, 6])
+def test_pivoting_perturbation_solve(solver_matrix, pivoting_perturbation):
+    """Solve with and without a custom pivot perturbation."""
+    A, hermitian, posdef = solver_matrix
+    expected = np.array([1, -2j, 3], dtype=A.dtype)
+    b = A @ expected
+
+    x, info = mkl_spsolve(
+        A,
+        b,
+        hermitian=hermitian,
+        posdef=posdef,
+        pivoting_perturbation=pivoting_perturbation,
+        return_info=True,
+    )
+
+    np.testing.assert_allclose(x, expected, rtol=1e-10, atol=1e-12)
+
+
 @pytest.mark.parametrize(
     "hermitian, posdef, expected_real, expected_complex",
     [
