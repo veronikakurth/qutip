@@ -318,6 +318,35 @@ jobs:
           #  --color=yes
           #     force coloured output in the terminal
 
+      - name: Compare MPI transports on this runner
+        if: matrix.mpi
+        timeout-minutes: 3
+        env:
+          PRTE_MCA_rmaps_default_mapping_policy: :oversubscribe
+        run: |
+          mpi_check='from mpi4py import MPI; MPI.COMM_WORLD.Barrier(); print("rank", MPI.COMM_WORLD.rank, "passed", flush=True)'
+
+          echo "=== Default UCX settings ==="
+          if timeout 30s env -u UCX_TLS \
+              mpirun -n 2 python -c "$mpi_check"; then
+            control_status=0
+          else
+            control_status=$?
+          fi
+
+          echo "=== Restricted UCX transports ==="
+          if timeout 30s env UCX_TLS=self,sm,tcp UCX_LOG_LEVEL=info \
+              mpirun -n 2 python -c "$mpi_check"; then
+            treatment_status=0
+          else
+            treatment_status=$?
+          fi
+
+          echo "Control exit status: $control_status"
+          echo "Treatment exit status: $treatment_status"
+          # A control failure is diagnostic data; the treatment must pass.
+          exit "$treatment_status"
+
       - name: Run MPI tests
         if: matrix.mpi
         timeout-minutes: 5
@@ -326,6 +355,9 @@ jobs:
           # (number of physical cpu cores) - 1.
           # We only have 2 physical cores, but we want to test mpi_pmap with 2 workers.
           PRTE_MCA_rmaps_default_mapping_policy: :oversubscribe
+          # Hosted runners can expose an unusable MANA RDMA device to UCX.
+          # These single-node tests can use shared memory and TCP instead.
+          UCX_TLS: self,sm,tcp
         run: |
           python tools/mpi_info.py
           which mpirun && mpirun --version
