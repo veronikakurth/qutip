@@ -345,7 +345,7 @@ jobs:
           echo "Control exit status: $control_status"
           echo "Treatment exit status: $treatment_status"
           # A control failure is diagnostic data; the treatment must pass.
-          exit "$treatment_status"
+          test "$treatment_status" -eq 0
 
       - name: Run MPI tests
         if: matrix.mpi
