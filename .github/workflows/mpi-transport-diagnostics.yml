@@ -2,6 +2,11 @@ name: MPI transport diagnostics
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - mpi_address_not_valid_fix
+    paths:
+      - .github/workflows/mpi-transport-diagnostics.yml
 
 permissions:
   contents: read
