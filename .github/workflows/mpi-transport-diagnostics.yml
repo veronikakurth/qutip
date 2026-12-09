@@ -39,13 +39,13 @@ jobs:
         run: |
           mpi_check='from mpi4py import MPI; MPI.COMM_WORLD.Barrier(); print("rank", MPI.COMM_WORLD.rank, "passed", flush=True)'
           log_dir=$(mktemp -d)
-          treatment_failed=0
+          ob1_failed=0
 
           echo "Runner: $(hostname)"
           ls /sys/class/infiniband/ || true
           conda list '^(openmpi|ucx|mpi4py)$'
-          echo '| Attempt | Control status | Control UCX errors | Restricted status | Restricted UCX errors |' >> "$GITHUB_STEP_SUMMARY"
-          echo '| --- | --- | --- | --- | --- |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| Attempt | Control status | Control UCX errors | Restricted status | Restricted UCX errors | ob1 status | ob1 UCX errors |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| --- | --- | --- | --- | --- | --- | --- |' >> "$GITHUB_STEP_SUMMARY"
 
           for attempt in 1 2 3; do
             echo "=== Attempt $attempt: default UCX settings ==="
@@ -61,19 +61,29 @@ jobs:
               restricted_status=0
             else
               restricted_status=$?
-              treatment_failed=1
             fi
             cat "$log_dir/restricted"
 
+            echo "=== Attempt $attempt: Open MPI ob1 with shared memory and TCP ==="
+            if timeout 30s env -u UCX_TLS mpirun --mca pml ob1 --mca btl self,sm,tcp -n 2 python -c "$mpi_check" > "$log_dir/ob1" 2>&1; then
+              ob1_status=0
+            else
+              ob1_status=$?
+              ob1_failed=1
+            fi
+            cat "$log_dir/ob1"
+
             control_errors=$(grep -c 'UCX  ERROR' "$log_dir/control" || true)
             restricted_errors=$(grep -c 'UCX  ERROR' "$log_dir/restricted" || true)
+            ob1_errors=$(grep -c 'UCX  ERROR' "$log_dir/ob1" || true)
             echo "Control exit status: $control_status; UCX errors: $control_errors"
             echo "Restricted exit status: $restricted_status; UCX errors: $restricted_errors"
-            echo "| $attempt | $control_status | $control_errors | $restricted_status | $restricted_errors |" >> "$GITHUB_STEP_SUMMARY"
-            if (( restricted_errors > 0 )); then
-              treatment_failed=1
+            echo "ob1 exit status: $ob1_status; UCX errors: $ob1_errors"
+            echo "| $attempt | $control_status | $control_errors | $restricted_status | $restricted_errors | $ob1_status | $ob1_errors |" >> "$GITHUB_STEP_SUMMARY"
+            if (( ob1_errors > 0 )); then
+              ob1_failed=1
             fi
           done
 
-          # Control failures are diagnostic data; restricted runs must succeed.
-          test "$treatment_failed" -eq 0
+          # Control and restricted failures are diagnostic data; ob1 must succeed.
+          test "$ob1_failed" -eq 0
