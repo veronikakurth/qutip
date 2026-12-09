@@ -1,0 +1,74 @@
+name: MPI transport diagnostics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash -l -e {0}
+
+jobs:
+  compare:
+    name: Runner ${{ matrix.runner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    env:
+      PRTE_MCA_rmaps_default_mapping_policy: :oversubscribe
+    steps:
+      - uses: conda-incubator/setup-miniconda@v4
+        with:
+          python-version: '3.13'
+          channels: conda-forge
+
+      - name: Install MPI dependencies
+        run: conda install -y 'openmpi=5.0.11' 'ucx=1.22.0' 'mpi4py=4.1.2'
+
+      - name: Compare MPI transports
+        run: |
+          mpi_check='from mpi4py import MPI; MPI.COMM_WORLD.Barrier(); print("rank", MPI.COMM_WORLD.rank, "passed", flush=True)'
+          log_dir=$(mktemp -d)
+          treatment_failed=0
+
+          echo "Runner: $(hostname)"
+          ls /sys/class/infiniband/ || true
+          conda list '^(openmpi|ucx|mpi4py)$'
+          echo '| Attempt | Control status | Control UCX errors | Restricted status | Restricted UCX errors |' >> "$GITHUB_STEP_SUMMARY"
+          echo '| --- | --- | --- | --- | --- |' >> "$GITHUB_STEP_SUMMARY"
+
+          for attempt in 1 2 3; do
+            echo "=== Attempt $attempt: default UCX settings ==="
+            if timeout 30s env -u UCX_TLS mpirun -n 2 python -c "$mpi_check" > "$log_dir/control" 2>&1; then
+              control_status=0
+            else
+              control_status=$?
+            fi
+            cat "$log_dir/control"
+
+            echo "=== Attempt $attempt: restricted UCX transports ==="
+            if timeout 30s env UCX_TLS=self,sm,tcp UCX_LOG_LEVEL=info mpirun -n 2 python -c "$mpi_check" > "$log_dir/restricted" 2>&1; then
+              restricted_status=0
+            else
+              restricted_status=$?
+              treatment_failed=1
+            fi
+            cat "$log_dir/restricted"
+
+            control_errors=$(grep -c 'UCX  ERROR' "$log_dir/control" || true)
+            restricted_errors=$(grep -c 'UCX  ERROR' "$log_dir/restricted" || true)
+            echo "Control exit status: $control_status; UCX errors: $control_errors"
+            echo "Restricted exit status: $restricted_status; UCX errors: $restricted_errors"
+            echo "| $attempt | $control_status | $control_errors | $restricted_status | $restricted_errors |" >> "$GITHUB_STEP_SUMMARY"
+            if (( restricted_errors > 0 )); then
+              treatment_failed=1
+            fi
+          done
+
+          # Control failures are diagnostic data; restricted runs must succeed.
+          test "$treatment_failed" -eq 0
